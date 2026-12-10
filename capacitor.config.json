@@ -1,0 +1,9 @@
+{
+  "appId": "com.kurt27.anlik_sohbet_pro_v_mswpf50",
+  "appName": "Anlık Sohbet Pro v3.1",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}
