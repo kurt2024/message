@@ -1,0 +1,1092 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b141a" />
+  <title>Anlık Sohbet Pro v3.1</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b141a;
+      --panel: #111b21;
+      --header: #1f2c34;
+      --primary: #00a884;
+      --primary-glow: rgba(0, 168, 132, 0.28);
+      --bubble-out: #005c4b;
+      --bubble-in: #202c33;
+      --text: #e9edef;
+      --muted: #8696a0;
+      --border: rgba(134, 150, 160, 0.16);
+      --danger: #ef4444;
+      --tick-read: #53bdeb;
+    }
+    body.light {
+      --bg: #efeae2;
+      --panel: #ffffff;
+      --header: #008069;
+      --primary: #00a884;
+      --bubble-out: #d9fdd3;
+      --bubble-in: #ffffff;
+      --text: #111b21;
+      --muted: #667781;
+      --border: rgba(0, 0, 0, 0.08);
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
+      transition: height 0.15s ease;
+    }
+
+    /* Üst Başlık */
+    header {
+      background: var(--header);
+      color: #fff;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.22);
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .avatar-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #00a884, #0284c7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #fff;
+      position: relative;
+      flex-shrink: 0;
+    }
+    .status-dot {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 2px solid var(--header);
+      background: #f59e0b;
+      transition: background 0.3s, transform 0.3s;
+    }
+    .status-dot.online { background: #22c55e; }
+    .status-dot.offline { background: #ef4444; }
+    .title-group { min-width: 0; flex: 1; }
+    .title-group h1 {
+      font-size: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .title-group span {
+      font-size: 12px;
+      color: rgba(255,255,255,0.78);
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .typing-active {
+      color: #4ade80 !important;
+      font-weight: 600;
+    }
+    .header-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .chip-btn {
+      background: rgba(255,255,255,0.12);
+      border: none;
+      color: #fff;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.12s, background 0.2s;
+    }
+    .chip-btn:active { transform: scale(0.93); background: rgba(255,255,255,0.22); }
+
+    /* Yatay Kaydırılabilir Oda Şeridi */
+    .room-bar {
+      background: var(--panel);
+      padding: 8px 12px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .room-bar::-webkit-scrollbar { display: none; }
+    .room-pill {
+      background: rgba(134, 150, 160, 0.12);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 13px;
+      border-radius: 18px;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .room-pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      font-weight: 700;
+      box-shadow: 0 3px 10px var(--primary-glow);
+    }
+    .room-pill:active { transform: scale(0.95); }
+
+    /* Sohbet Akış Alanı */
+    #chatArea {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      background-image: radial-gradient(rgba(134, 150, 160, 0.08) 1px, transparent 1px);
+      background-size: 18px 18px;
+    }
+    .sys-pill {
+      align-self: center;
+      background: rgba(31, 44, 52, 0.88);
+      color: #cbd5e1;
+      font-size: 12px;
+      padding: 5px 12px;
+      border-radius: 12px;
+      text-align: center;
+      max-width: 90%;
+      margin: 4px 0;
+    }
+
+    /* Dinamik Mesaj Balonları */
+    .msg-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 82%;
+      position: relative;
+      animation: msgEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+      touch-action: pan-y;
+    }
+    @keyframes msgEnter {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .msg-row.out { align-self: flex-end; align-items: flex-end; }
+    .msg-row.in { align-self: flex-start; align-items: flex-start; }
+
+    .bubble {
+      padding: 8px 12px;
+      border-radius: 16px;
+      font-size: 15px;
+      line-height: 1.42;
+      word-wrap: break-word;
+      user-select: text;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+      position: relative;
+      min-width: 78px;
+    }
+    .msg-row.out .bubble {
+      background: var(--bubble-out);
+      border-top-right-radius: 4px;
+    }
+    .msg-row.in .bubble {
+      background: var(--bubble-in);
+      border-top-left-radius: 4px;
+    }
+    .sender-tag {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 3px;
+    }
+    .reply-quote {
+      background: rgba(0,0,0,0.22);
+      border-left: 3px solid var(--primary);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      margin-bottom: 5px;
+      opacity: 0.9;
+    }
+    .bubble img {
+      max-width: 100%;
+      max-height: 260px;
+      border-radius: 10px;
+      margin-top: 4px;
+      display: block;
+      cursor: zoom-in;
+    }
+    .bubble audio {
+      width: 215px;
+      height: 36px;
+      margin-top: 4px;
+    }
+    .meta-line {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      font-size: 10.5px;
+      opacity: 0.72;
+      margin-top: 3px;
+    }
+    .ticks { font-weight: 700; letter-spacing: -1px; }
+    .ticks.read { color: var(--tick-read); opacity: 1; }
+
+    .reaction-badge {
+      background: var(--header);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2px 7px;
+      font-size: 12px;
+      margin-top: -6px;
+      z-index: 2;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    }
+
+    /* Alıntı Önizleme Barı */
+    .reply-banner {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 8px 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .reply-banner-text {
+      border-left: 3px solid var(--primary);
+      padding-left: 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Alt Yazma Çubuğu */
+    .composer {
+      background: var(--panel);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .input-wrap {
+      flex: 1;
+      background: rgba(134, 150, 160, 0.14);
+      border-radius: 24px;
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      min-height: 44px;
+    }
+    .input-wrap input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      padding: 10px 4px;
+      user-select: text;
+    }
+    .round-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: none;
+      background: var(--primary);
+      color: #fff;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: transform 0.12s;
+    }
+    .round-btn:active { transform: scale(0.9); }
+    .round-btn.ghost {
+      background: transparent;
+      color: var(--muted);
+      width: 36px;
+      height: 36px;
+      font-size: 19px;
+    }
+    .round-btn.recording {
+      background: var(--danger);
+      animation: recPulse 1s infinite;
+    }
+    @keyframes recPulse {
+      0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.6); }
+      70% { box-shadow: 0 0 0 12px rgba(239,68,68,0); }
+      100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+    }
+
+    /* Alt Çekmece (Bottom Sheet) Modal */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+      backdrop-filter: blur(2px);
+    }
+    .bottom-sheet {
+      background: var(--panel);
+      width: 100%;
+      max-width: 480px;
+      border-top-left-radius: 22px;
+      border-top-right-radius: 22px;
+      padding: 18px 20px calc(20px + env(safe-area-inset-bottom));
+      animation: sheetUp 0.22s ease-out;
+      border-top: 1px solid var(--border);
+    }
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .sheet-handle {
+      width: 40px;
+      height: 4px;
+      background: var(--muted);
+      opacity: 0.4;
+      border-radius: 4px;
+      margin: 0 auto 14px;
+    }
+    .field { margin-bottom: 13px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+    .field input {
+      width: 100%;
+      background: rgba(134, 150, 160, 0.14);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 15px;
+      user-select: text;
+    }
+    .sheet-btns {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .sheet-btns button {
+      flex: 1;
+      padding: 12px;
+      border-radius: 12px;
+      border: none;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* Hızlı Tepki Menüsü */
+    .reaction-bar {
+      position: fixed;
+      background: var(--header);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 6px 12px;
+      display: none;
+      gap: 10px;
+      font-size: 22px;
+      z-index: 70;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    .reaction-bar span { cursor: pointer; transition: transform 0.12s; }
+    .reaction-bar span:active { transform: scale(1.3); }
+
+    /* Tam Ekran Fotoğraf Önizleme */
+    #lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.94);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 80;
+      padding: 16px;
+    }
+    #lightbox img { max-width: 100%; max-height: 90dvh; border-radius: 10px; }
+  </style>
+</head>
+<body>
+
+<div class="app-shell" id="appShell">
+  <header>
+    <div class="brand">
+      <div class="avatar-badge" id="roomAvatar">
+        G
+        <span class="status-dot" id="connDot"></span>
+      </div>
+      <div class="title-group">
+        <h1 id="roomTitle">Genel Sohbet</h1>
+        <span id="connStatus">Bağlanıyor...</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="chip-btn" onclick="toggleTheme()" title="Tema">🌓</button>
+      <button class="chip-btn" onclick="requestDevicePermissions()">İzinler</button>
+      <button class="chip-btn" onclick="openSettings()">Ayarlar</button>
+    </div>
+  </header>
+
+  <div class="room-bar" id="roomBar">
+    <button class="room-pill active" data-room="genel" onclick="switchRoom('genel', 'Genel Sohbet')">Genel Sohbet</button>
+    <button class="room-pill" data-room="acil-ekip" onclick="switchRoom('acil-ekip', 'Acil Ekip')">Acil Ekip</button>
+    <button class="room-pill" data-room="ozel-kod" onclick="promptCustomRoom()">+ Özel Oda</button>
+  </div>
+
+  <div id="chatArea"></div>
+
+  <div class="reply-banner" id="replyBanner">
+    <div class="reply-banner-text" id="replyBannerText"></div>
+    <button class="chip-btn" style="color:var(--text); background:transparent;" onclick="clearReply()">✕</button>
+  </div>
+
+  <div class="composer">
+    <input type="file" id="imgInput" accept="image/*" style="display:none" onchange="handleImageUpload(event)" />
+    <div class="input-wrap">
+      <button class="round-btn ghost" onclick="document.getElementById('imgInput').click()" title="Fotoğraf">📷</button>
+      <input type="text" id="msgInput" placeholder="Mesaj yazın..." oninput="handleTyping()" onkeydown="if(event.key==='Enter') sendTextMessage()" />
+      <button class="round-btn ghost" id="micBtn" onclick="toggleVoiceRecord()" title="Sesli Mesaj">🎤</button>
+    </div>
+    <button class="round-btn" onclick="sendTextMessage()" title="Gönder">➤</button>
+  </div>
+</div>
+
+<!-- Mobil Alt Çekmece Ayarlar -->
+<div class="sheet-backdrop" id="settingsSheet" onclick="if(event.target===this) closeSettings()">
+  <div class="bottom-sheet">
+    <div class="sheet-handle"></div>
+    <h2 style="font-size:17px; margin-bottom:14px;">Profil ve Oda Ayarları</h2>
+    <div class="field">
+      <label>Görünen Adınız</label>
+      <input type="text" id="inputUserName" placeholder="Örn: Fikret" />
+    </div>
+    <div class="field">
+      <label>Ortak Kanal Anahtarı (Aynı anahtarı yazan cihazlar haberleşir)</label>
+      <input type="text" id="inputChannelKey" placeholder="Örn: fikret-canli-v3" />
+    </div>
+    <div class="sheet-btns">
+      <button style="background:rgba(134,150,160,0.2); color:var(--text);" onclick="closeSettings()">Kapat</button>
+      <button style="background:var(--primary); color:#fff;" onclick="saveSettings()">Kaydet ve Bağlan</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hızlı Emoji Tepki Menüsü -->
+<div class="reaction-bar" id="reactionBar">
+  <span onclick="applyReaction('❤️')">❤️</span>
+  <span onclick="applyReaction('👍')">👍</span>
+  <span onclick="applyReaction('😂')">😂</span>
+  <span onclick="applyReaction('🔥')">🔥</span>
+  <span onclick="applyReaction('👏')">👏</span>
+</div>
+
+<!-- Tam Ekran Görsel -->
+<div id="lightbox" onclick="this.style.display='none'">
+  <img id="lightboxImg" src="" alt="" />
+</div>
+
+<script>
+  const clientId = localStorage.getItem('chat_cid') || ('u_' + Math.random().toString(36).slice(2, 10));
+  localStorage.setItem('chat_cid', clientId);
+
+  let userName = localStorage.getItem('chat_uname') || ('Kullanıcı-' + Math.floor(100 + Math.random() * 900));
+  let channelKey = localStorage.getItem('chat_ckey') || 'fikret-canli-v3';
+  let currentRoom = 'genel';
+  let currentRoomTitle = 'Genel Sohbet';
+  let mqttClient = null;
+  let pendingQueue = [];
+  let replyContext = null;
+  let activeReactMsgId = null;
+  let typingTimer = null;
+  let remoteTypingTimer = null;
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let isRecording = false;
+
+  const chatArea = document.getElementById('chatArea');
+  const connDot = document.getElementById('connDot');
+  const connStatus = document.getElementById('connStatus');
+
+  // --- MOBİL KLAVYE & EKRAN YÜKSEKLİĞİ DİNAMİK UYUMU ---
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      document.getElementById('appShell').style.height = window.visualViewport.height + 'px';
+      chatArea.scrollTop = chatArea.scrollHeight;
+    });
+  }
+
+  function toggleTheme() {
+    document.body.classList.toggle('light');
+    localStorage.setItem('chat_theme', document.body.classList.contains('light') ? 'light' : 'dark');
+  }
+  if (localStorage.getItem('chat_theme') === 'light') document.body.classList.add('light');
+
+  // --- CİHAZ İZİNLERİ (BİLDİRİM & MİKROFON) ---
+  async function requestDevicePermissions() {
+    const results = [];
+    try {
+      const LocalNotifications = window.Capacitor?.Plugins?.LocalNotifications;
+      if (LocalNotifications) {
+        const res = await LocalNotifications.requestPermissions();
+        results.push('Bildirim: ' + (res.display === 'granted' ? 'Açık' : 'Kapalı'));
+      } else if ('Notification' in window) {
+        const res = await Notification.requestPermission();
+        results.push('Bildirim: ' + res);
+      }
+    } catch (e) {}
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach(t => t.stop());
+      results.push('Mikrofon: Açık');
+    } catch (e) {
+      results.push('Mikrofon: İzinsiz');
+    }
+    addSystemPill(results.length ? results.join(' • ') : 'İzinler kontrol edildi.');
+  }
+
+  async function showNativeNotification(title, body) {
+    if (document.visibilityState === 'visible') return;
+    try {
+      const LocalNotifications = window.Capacitor?.Plugins?.LocalNotifications;
+      if (LocalNotifications) {
+        await LocalNotifications.schedule({
+          notifications: [{
+            title,
+            body,
+            id: Math.floor(Math.random() * 99999),
+            schedule: { at: new Date(Date.now() + 100) }
+          }]
+        });
+      }
+    } catch (e) {}
+  }
+
+  // --- CANLI GERÇEK ZAMANLI BAĞLANTI (MQTT WSS) ---
+  function connectLiveServer() {
+    if (mqttClient) {
+      try { mqttClient.end(true); } catch (e) {}
+    }
+    connDot.className = 'status-dot';
+    connStatus.textContent = 'Sunucuya bağlanılıyor...';
+
+    mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+      clientId: 'mob_' + clientId + '_' + Date.now(),
+      clean: true,
+      connectTimeout: 8000,
+      reconnectPeriod: 2000
+    });
+
+    mqttClient.on('connect', () => {
+      connDot.className = 'status-dot online';
+      connStatus.textContent = 'Çevrimiçi • ' + userName;
+      subscribeToRoom(currentRoom);
+      flushPendingQueue();
+    });
+
+    mqttClient.on('reconnect', () => {
+      connDot.className = 'status-dot';
+      connStatus.textContent = 'Yeniden bağlanılıyor...';
+    });
+
+    mqttClient.on('offline', () => {
+      connDot.className = 'status-dot offline';
+      connStatus.textContent = 'Çevrimdışı (Bağlantı bekleniyor)';
+    });
+
+    mqttClient.on('message', (topic, raw) => {
+      try {
+        const packet = JSON.parse(raw.toString());
+        if (packet.senderId === clientId) return;
+
+        if (packet.event === 'typing') {
+          connStatus.textContent = packet.senderName + ' yazıyor...';
+          connStatus.classList.add('typing-active');
+          clearTimeout(remoteTypingTimer);
+          remoteTypingTimer = setTimeout(() => {
+            connStatus.textContent = 'Çevrimiçi • ' + userName;
+            connStatus.classList.remove('typing-active');
+          }, 2200);
+          return;
+        }
+
+        if (packet.event === 'ack') {
+          const tickEl = document.getElementById('tick_' + packet.msgId);
+          if (tickEl) {
+            tickEl.textContent = '✓✓';
+            tickEl.classList.add('read');
+          }
+          return;
+        }
+
+        if (packet.event === 'react') {
+          updateReactionBadge(packet.msgId, packet.emoji);
+          return;
+        }
+
+        if (packet.event === 'msg') {
+          connStatus.textContent = 'Çevrimiçi • ' + userName;
+          connStatus.classList.remove('typing-active');
+          renderBubble(packet, false);
+          saveHistory(currentRoom, packet);
+          playSound();
+          showNativeNotification(packet.senderName, packet.type === 'text' ? packet.content : 'Medya gönderdi');
+          // Karşı tarafa okundu/iletildi bilgisi gönder
+          publishPacket({ event: 'ack', msgId: packet.id, senderId: clientId });
+        }
+      } catch (e) {}
+    });
+  }
+
+  function roomTopic(room) {
+    return `tr/anliksohbet/v31/${channelKey}/${room}`;
+  }
+
+  function subscribeToRoom(room) {
+    if (mqttClient && mqttClient.connected) {
+      mqttClient.subscribe(roomTopic(room), { qos: 1 });
+    }
+  }
+
+  function publishPacket(packet) {
+    if (mqttClient && mqttClient.connected) {
+      mqttClient.publish(roomTopic(currentRoom), JSON.stringify(packet), { qos: 1 });
+      return true;
+    }
+    return false;
+  }
+
+  function flushPendingQueue() {
+    while (pendingQueue.length > 0 && mqttClient && mqttClient.connected) {
+      const item = pendingQueue.shift();
+      mqttClient.publish(roomTopic(item.room), JSON.stringify(item.packet), { qos: 1 });
+    }
+  }
+
+  // --- ODA YÖNETİMİ ---
+  function switchRoom(roomKey, title) {
+    if (mqttClient && mqttClient.connected) {
+      mqttClient.unsubscribe(roomTopic(currentRoom));
+    }
+    currentRoom = roomKey;
+    currentRoomTitle = title;
+    document.getElementById('roomTitle').textContent = title;
+    document.getElementById('roomAvatar').childNodes[0].nodeValue = title.charAt(0).toUpperCase();
+    document.querySelectorAll('.room-pill').forEach(el => {
+      el.classList.toggle('active', el.dataset.room === roomKey);
+    });
+    clearReply();
+    loadHistory(roomKey);
+    subscribeToRoom(roomKey);
+  }
+
+  function promptCustomRoom() {
+    const code = prompt('Katılmak istediğiniz özel oda kodunu girin:');
+    if (!code || !code.trim()) return;
+    const clean = code.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
+    if (!clean) return;
+    switchRoom(clean, 'Oda: ' + clean);
+    addSystemPill(`"${clean}" odasına geçildi. Aynı kodu yazan herkesle anlık mesajlaşabilirsiniz.`);
+  }
+
+  // --- MESAJ & MEDYA GÖNDERİMİ ---
+  function handleTyping() {
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => {
+      publishPacket({ event: 'typing', senderId: clientId, senderName: userName });
+    }, 300);
+  }
+
+  function sendOutMessage(type, content) {
+    const msgObj = {
+      event: 'msg',
+      id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      senderId: clientId,
+      senderName: userName,
+      type,
+      content,
+      reply: replyContext,
+      time: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+    };
+    clearReply();
+    renderBubble(msgObj, true);
+    saveHistory(currentRoom, msgObj);
+
+    const sent = publishPacket(msgObj);
+    if (!sent) {
+      pendingQueue.push({ room: currentRoom, packet: msgObj });
+      addSystemPill('İnternet bekleniyor: Mesaj kuyruğa alındı.');
+    }
+  }
+
+  function sendTextMessage() {
+    const input = document.getElementById('msgInput');
+    const val = input.value.trim();
+    if (!val) return;
+    input.value = '';
+    sendOutMessage('text', val);
+  }
+
+  function handleImageUpload(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1, 640 / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        sendOutMessage('image', canvas.toDataURL('image/jpeg', 0.68));
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
+  async function toggleVoiceRecord() {
+    const btn = document.getElementById('micBtn');
+    if (!isRecording) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaRecorder = new MediaRecorder(stream);
+        audioChunks = [];
+        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(audioChunks, { type: 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = () => sendOutMessage('audio', reader.result);
+          reader.readAsDataURL(blob);
+        };
+        mediaRecorder.start();
+        isRecording = true;
+        btn.classList.add('recording');
+        btn.textContent = '⏹';
+      } catch (err) {
+        addSystemPill('Mikrofon izni verilmedi. Üstteki "İzinler" butonuna dokunun.');
+      }
+    } else {
+      mediaRecorder.stop();
+      isRecording = false;
+      btn.classList.remove('recording');
+      btn.textContent = '🎤';
+    }
+  }
+
+  // --- DOKUNMATİK ETKİLEŞİMLER (ALINTI & TEPKİ) ---
+  function setReply(sender, text) {
+    replyContext = { sender, text: text.slice(0, 60) };
+    document.getElementById('replyBannerText').textContent = `${sender}: ${replyContext.text}`;
+    document.getElementById('replyBanner').style.display = 'flex';
+    document.getElementById('msgInput').focus();
+  }
+
+  function clearReply() {
+    replyContext = null;
+    document.getElementById('replyBanner').style.display = 'none';
+  }
+
+  function openReactionMenu(msgId, x, y) {
+    activeReactMsgId = msgId;
+    const bar = document.getElementById('reactionBar');
+    bar.style.display = 'flex';
+    bar.style.left = Math.min(window.innerWidth - 210, Math.max(12, x - 90)) + 'px';
+    bar.style.top = Math.max(60, y - 54) + 'px';
+  }
+
+  function applyReaction(emoji) {
+    document.getElementById('reactionBar').style.display = 'none';
+    if (!activeReactMsgId) return;
+    updateReactionBadge(activeReactMsgId, emoji);
+    publishPacket({ event: 'react', msgId: activeReactMsgId, emoji, senderId: clientId });
+    activeReactMsgId = null;
+  }
+
+  function updateReactionBadge(msgId, emoji) {
+    const row = document.getElementById('row_' + msgId);
+    if (!row) return;
+    let badge = row.querySelector('.reaction-badge');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.className = 'reaction-badge';
+      row.appendChild(badge);
+    }
+    badge.textContent = emoji;
+  }
+
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#reactionBar')) {
+      document.getElementById('reactionBar').style.display = 'none';
+    }
+  });
+
+  // --- BALON ÇİZİMİ & GEÇMİŞ ---
+  function renderBubble(msg, isOut) {
+    const row = document.createElement('div');
+    row.className = 'msg-row ' + (isOut ? 'out' : 'in');
+    row.id = 'row_' + msg.id;
+
+    let html = `<div class="bubble">`;
+    if (!isOut) html += `<div class="sender-tag">${esc(msg.senderName)}</div>`;
+    if (msg.reply) {
+      html += `<div class="reply-quote"><b>${esc(msg.reply.sender)}</b>: ${esc(msg.reply.text)}</div>`;
+    }
+    if (msg.type === 'text') {
+      html += `<div>${esc(msg.content)}</div>`;
+    } else if (msg.type === 'image') {
+      html += `<img src="${msg.content}" onclick="openLightbox(this.src)" alt="Fotoğraf" />`;
+    } else if (msg.type === 'audio') {
+      html += `<audio controls src="${msg.content}"></audio>`;
+    }
+    html += `<div class="meta-line"><span>${msg.time || ''}</span>`;
+    if (isOut) html += `<span class="ticks" id="tick_${msg.id}">✓</span>`;
+    html += `</div></div>`;
+
+    row.innerHTML = html;
+
+    // Çift dokunma: Tepki menüsü | Sağa kaydırma: Alıntıla
+    let touchStartX = 0;
+    row.addEventListener('touchstart', e => { touchStartX = e.touches[0].clientX; }, { passive: true });
+    row.addEventListener('touchend', e => {
+      const diffX = e.changedTouches[0].clientX - touchStartX;
+      if (diffX > 55) {
+        setReply(msg.senderName, msg.type === 'text' ? msg.content : '[Medya]');
+      }
+    });
+    row.addEventListener('dblclick', e => {
+      openReactionMenu(msg.id, e.clientX, e.clientY);
+    });
+
+    chatArea.appendChild(row);
+    chatArea.scrollTop = chatArea.scrollHeight;
+  }
+
+  function addSystemPill(text) {
+    const d = document.createElement('div');
+    d.className = 'sys-pill';
+    d.textContent = text;
+    chatArea.appendChild(d);
+    chatArea.scrollTop = chatArea.scrollHeight;
+  }
+
+  function openLightbox(src) {
+    document.getElementById('lightboxImg').src = src;
+    document.getElementById('lightbox').style.display = 'flex';
+  }
+
+  function saveHistory(room, msg) {
+    try {
+      const key = `hist31_${channelKey}_${room}`;
+      const arr = JSON.parse(localStorage.getItem(key) || '[]');
+      arr.push(msg);
+      if (arr.length > 70) arr.splice(0, arr.length - 70);
+      localStorage.setItem(key, JSON.stringify(arr));
+    } catch (e) {}
+  }
+
+  function loadHistory(room) {
+    chatArea.innerHTML = '';
+    const key = `hist31_${channelKey}_${room}`;
+    const arr = JSON.parse(localStorage.getItem(key) || '[]');
+    if (!arr.length) {
+      addSystemPill('Sohbet hazır. Alıntılamak için mesajı sağa kaydırın, tepki için çift dokunun.');
+    } else {
+      arr.forEach(m => renderBubble(m, m.senderId === clientId));
+    }
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+  }
+
+  function playSound() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.frequency.value = 680;
+      g.gain.setValueAtTime(0.07, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.14);
+    } catch (e) {}
+  }
+
+  // --- AYARLAR ---
+  function openSettings() {
+    document.getElementById('inputUserName').value = userName;
+    document.getElementById('inputChannelKey').value = channelKey;
+    document.getElementById('settingsSheet').style.display = 'flex';
+  }
+  function closeSettings() {
+    document.getElementById('settingsSheet').style.display = 'none';
+  }
+  function saveSettings() {
+    const u = document.getElementById('inputUserName').value.trim();
+    const k = document.getElementById('inputChannelKey').value.trim();
+    if (u) { userName = u; localStorage.setItem('chat_uname', userName); }
+    if (k) { channelKey = k.replace(/[^a-zA-Z0-9-_]/g, ''); localStorage.setItem('chat_ckey', channelKey); }
+    closeSettings();
+    loadHistory(currentRoom);
+    connectLiveServer();
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    loadHistory(currentRoom);
+    connectLiveServer();
+    setTimeout(requestDevicePermissions, 1000);
+  });
+</script>
+
+<script>
+(function(){
+  if (window.__kurt27NativeBridgeInstalled) return;
+  window.__kurt27NativeBridgeInstalled = true;
+  function isNativeAndroid() {
+    return !!(window.Capacitor && (window.Capacitor.isNativePlatform ? window.Capacitor.isNativePlatform() : window.Capacitor.platform === 'android'));
+  }
+  async function blobOrUrlToBase64(url) {
+    if (url.startsWith('data:')) {
+      const idx = url.indexOf(',');
+      return idx !== -1 ? url.slice(idx + 1) : '';
+    }
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const r = String(reader.result || '');
+        const comma = r.indexOf(',');
+        resolve(comma !== -1 ? r.slice(comma + 1) : r);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function saveAndShareNative(url, filename) {
+    const plugins = window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins : {};
+    const Filesystem = plugins.Filesystem;
+    const Share = plugins.Share;
+    if (!Filesystem) return false;
+    try {
+      const safeName = (filename || ('cikti_' + Date.now() + '.pdf')).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const base64Data = await blobOrUrlToBase64(url);
+      const writeRes = await Filesystem.writeFile({
+        path: safeName,
+        data: base64Data,
+        directory: 'CACHE'
+      });
+      if (Share && Share.share) {
+        await Share.share({
+          title: safeName,
+          text: safeName,
+          url: writeRes.uri,
+          dialogTitle: 'Dosyayı Kaydet veya Paylaş'
+        });
+      }
+      return true;
+    } catch (err) {
+      console.error('Kurt27 Native Dosya Köprüsü Hatası:', err);
+      return false;
+    }
+  }
+  document.addEventListener('click', function(e) {
+    if (!isNativeAndroid()) return;
+    const a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+    if (!a) return;
+    const href = a.getAttribute('href') || a.href || '';
+    if (href.startsWith('blob:') || href.startsWith('data:')) {
+      e.preventDefault();
+      e.stopPropagation();
+      saveAndShareNative(href, a.getAttribute('download') || 'dosya');
+    }
+  }, true);
+  const origAnchorClick = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function() {
+    if (isNativeAndroid() && (this.hasAttribute('download') || (this.href && (this.href.startsWith('blob:') || this.href.startsWith('data:'))))) {
+      const href = this.href || this.getAttribute('href') || '';
+      if (href.startsWith('blob:') || href.startsWith('data:')) {
+        saveAndShareNative(href, this.getAttribute('download') || 'kurt27_cikti');
+        return;
+      }
+    }
+    return origAnchorClick.apply(this, arguments);
+  };
+  const origWinOpen = window.open;
+  window.open = function(url) {
+    if (isNativeAndroid() && typeof url === 'string' && (url.startsWith('blob:') || url.startsWith('data:'))) {
+      saveAndShareNative(url, 'kurt27_belge.pdf');
+      return null;
+    }
+    return origWinOpen.apply(this, arguments);
+  };
+})();
+</script>
+</body>
+</html>
